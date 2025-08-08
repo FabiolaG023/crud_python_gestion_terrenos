@@ -1,0 +1,262 @@
+import tkinter as tk
+from datetime import datetime
+from tkinter import ttk, messagebox
+from decimal import Decimal
+from models.terrenos import terreno, propietario, inquilino, construccion, ventas_terreno  # Asume que tienes estos modelos
+
+# Mapeo de tipos por tabla y campo
+type_map = {
+    "terreno": {
+        "dc": int,
+        "area": Decimal,
+        "area_titulada": Decimal,
+        "dif_area": Decimal,
+    },
+    "propietario":{
+        "terreno_id": str,
+        "doc_iden": str,
+        "tipo_doc_iden": str,
+        "estado_civil": str,
+        "correo": str,
+        "telefono": str,
+    },
+    "inquilino":{
+        "terreno_id": str,
+        "estatus_ocupacion": str,
+        "ocupante": str,
+        "nacionalidad": str,
+        "cedula_inq": str,
+        "telefono_inq": str,
+        "indocumentado": bool,
+    },
+    "construccion":{
+        "terreno_id": str,
+        "tipo_const": str,
+        "tipo_uso": str,
+        "material": str,
+        "documentacion": bool,
+        "tipo_documentacion": str
+    },
+    "ventas_terreno":{
+        "terreno_id": str,
+        "telefono": str,
+        "fecha": datetime,
+        "meses": str,
+        "area": Decimal ,
+        "cuota": Decimal ,
+        "total": Decimal ,
+        "pagado": Decimal ,
+        "mora": Decimal ,
+        "total_pagado": Decimal
+    }
+
+    # Añade si quieres conversiones en tablas relacionadas
+}
+
+def convertir_valor(tipo_tabla, campo, valor):
+    if not valor.strip():
+        return None
+    tipo = type_map.get(tipo_tabla, {}).get(campo, str)
+    try:
+        return tipo(valor)
+    except Exception:
+        return valor
+
+
+class FormTab:
+    def __init__(self, parent, campos, modelo, tipo_tabla, campo_relacion=None):
+        self.parent = parent
+        self.campos = campos
+        self.modelo = modelo
+        self.tipo_tabla = tipo_tabla
+        self.campo_relacion = campo_relacion  # ej: 'terreno_id' o None
+
+        self.entries = {}
+        self.selected_id = None
+
+        form_frame = tk.Frame(parent)
+        form_frame.pack(padx=10, pady=10, anchor="w")
+
+        # Si hay campo_relacion, agregamos ComboBox para elegir terreno
+        if campo_relacion:
+            tk.Label(form_frame, text="Seleccione Terreno").grid(row=0, column=0, sticky="e")
+            self.terreno_combo = ttk.Combobox(form_frame, state="readonly", width=27)
+            self.terreno_combo.grid(row=0, column=1, padx=5, pady=2)
+
+            # Cargar opciones de terrenos (id y parcela, por ejemplo)
+            terrenos_list = [(str(t.id), t.parcela) for t in terreno.select()]
+            self.terreno_combo["values"] = [f"{tid} - {parcela}" for tid, parcela in terrenos_list]
+
+            start_row = 1
+        else:
+            start_row = 0
+
+        # Agregar entradas para campos (excepto el campo_relacion)
+        fila_offset = 0
+        for i, campo in enumerate(campos):
+            if campo == campo_relacion:
+                # Este campo no tendrá Entry, está representado en ComboBox
+                continue
+            tk.Label(form_frame, text=campo).grid(row=start_row + fila_offset//2, column=(fila_offset % 2)*2, sticky="e")
+            entry = tk.Entry(form_frame, width=30)
+            entry.grid(row=start_row + fila_offset//2, column=(fila_offset % 2)*2 + 1, padx=5, pady=2)
+            self.entries[campo] = entry
+            fila_offset += 1
+
+        # Botones
+        btn_frame = tk.Frame(parent)
+        btn_frame.pack(pady=5)
+        tk.Button(btn_frame, text="Crear", command=self.crear).grid(row=0, column=0, padx=5)
+        tk.Button(btn_frame, text="Actualizar", command=self.actualizar).grid(row=0, column=1, padx=5)
+        tk.Button(btn_frame, text="Eliminar", command=self.eliminar).grid(row=0, column=2, padx=5)
+
+        # Tabla
+        self.tree = ttk.Treeview(parent, columns=campos, show="headings")
+        for campo in campos:
+            self.tree.heading(campo, text=campo)
+            self.tree.column(campo, width=100)
+        self.tree.pack(expand=True, fill="both", pady=10)
+
+        self.tree.bind("<<TreeviewSelect>>", self.on_select)
+
+        self.cargar_datos()
+
+    def cargar_datos(self):
+        self.tree.delete(*self.tree.get_children())
+        for item in self.modelo.select():
+            valores = []
+            for campo in self.campos:
+                valor = getattr(item, campo)
+                valores.append(valor)
+            self.tree.insert("", "end", iid=str(item.id), values=valores)
+
+    def on_select(self, event):
+        selected = self.tree.selection()
+        if selected:
+            self.selected_id = selected[0]
+            item = self.modelo.get_by_id(self.selected_id)
+
+            # Si hay campo_relacion, actualiza ComboBox
+            if self.campo_relacion:
+                terreno_id_value = str(getattr(item, self.campo_relacion))
+                # Buscar índice de terreno en combo
+                for i, val in enumerate(self.terreno_combo["values"]):
+                    if val.startswith(terreno_id_value + " "):
+                        self.terreno_combo.current(i)
+                        break
+
+            for campo in self.campos:
+                if campo == self.campo_relacion:
+                    continue
+                self.entries[campo].delete(0, tk.END)
+                self.entries[campo].insert(0, str(getattr(item, campo)))
+
+    def crear(self):
+        datos = {}
+        # Asignar terreno_id desde ComboBox si existe
+        if self.campo_relacion:
+            sel = self.terreno_combo.get()
+            if not sel:
+                messagebox.showerror("Error", "Debe seleccionar un terreno")
+                return
+            terreno_id = sel.split(" ")[0]
+            datos[self.campo_relacion] = terreno_id
+
+        for campo in self.campos:
+            if campo == self.campo_relacion:
+                continue
+            valor = convertir_valor(self.tipo_tabla, campo, self.entries[campo].get())
+            datos[campo] = valor
+
+        try:
+            self.modelo.create(**datos)
+            self.cargar_datos()
+        except Exception as e:
+            messagebox.showerror("Error", f"No se pudo crear:\n{e}")
+
+    def actualizar(self):
+        if self.selected_id:
+            item = self.modelo.get_by_id(self.selected_id)
+
+            if self.campo_relacion:
+                sel = self.terreno_combo.get()
+                if not sel:
+                    messagebox.showerror("Error", "Debe seleccionar un terreno")
+                    return
+                terreno_id = sel.split(" ")[0]
+                setattr(item, self.campo_relacion, int(terreno_id))
+
+            for campo in self.campos:
+                if campo == self.campo_relacion:
+                    continue
+                valor = convertir_valor(self.tipo_tabla, campo, self.entries[campo].get())
+                setattr(item, campo, valor)
+
+            item.save()
+            self.cargar_datos()
+
+    def eliminar(self):
+        if self.selected_id:
+            item = self.modelo.get_by_id(self.selected_id)
+            item.delete_instance()
+            self.selected_id = None
+
+            # Limpiar formulario
+            if self.campo_relacion:
+                self.terreno_combo.set('')
+            for entry in self.entries.values():
+                entry.delete(0, tk.END)
+
+            self.cargar_datos()
+
+
+class TerrenoApp:
+    def __init__(self):
+        self.root = tk.Tk()
+        self.root.title("Gestión de Terrenos ")
+        self.root.geometry("1200x800")
+
+        notebook = ttk.Notebook(self.root)
+        notebook.pack(expand=True, fill="both")
+
+        campos_terreno = [
+            "parcela", "dc", "manzana", "solar", "contrato", "contribuyente",
+            "area", "plan_titulacion", "area_titulada", "dif_area", "matricula"
+        ]
+        campos_propietario = [
+            "terreno_id", "doc_iden", "tipo_doc_iden", "estado_civil", "correo", "telefono"
+        ]
+        campos_inquilino = [
+            "terreno_id", "estatus_ocupacion", "ocupante", "nacionalidad", "cedula_inq",
+            "telefono_inq", "indocumentado"
+        ]
+        campos_construccion = [
+            "terreno_id", "tipo_const", "tipo_uso", "material", "documentacion", "tipo_documentacion"
+        ]
+        campos_ventas_terreno = [
+            "terreno_id","telefono","fecha","meses","area","cuota","total","pagado","mora", "total_pagado"
+        ]
+
+        tab1 = tk.Frame(notebook)
+        tab2 = tk.Frame(notebook)
+        tab3 = tk.Frame(notebook)
+        tab4 = tk.Frame(notebook)
+        tab5 = tk.Frame(notebook)
+
+        notebook.add(tab1, text="Terreno")
+        notebook.add(tab2, text="Propietario")
+        notebook.add(tab3, text="Inquilino")
+        notebook.add(tab4, text="Construcción")
+        notebook.add(tab5, text="Ventas_terreno")
+
+        self.form_terreno = FormTab(tab1, campos_terreno, terreno, "terreno")
+        self.form_propietario = FormTab(tab2, campos_propietario, propietario, "propietario", campo_relacion="terreno_id")
+        self.form_inquilino = FormTab(tab3, campos_inquilino, inquilino, "inquilino", campo_relacion="terreno_id")
+        self.form_construccion = FormTab(tab4, campos_construccion, construccion, "construccion", campo_relacion="terreno_id")
+        self.form_ventas_terreno = FormTab(tab5, campos_ventas_terreno, ventas_terreno, "ventas_terreno",campo_relacion="terreno_id")
+
+        self.root.mainloop()
+
+
+if __name__ == "__main__":
+    TerrenoApp()
