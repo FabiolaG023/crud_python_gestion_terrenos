@@ -1,7 +1,5 @@
 import uuid
 import base64
-import re
-import os
 
 def obtener_mac_address():
     """

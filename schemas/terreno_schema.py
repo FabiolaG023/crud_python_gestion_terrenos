@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 class TerrenoCreate(BaseModel):
+    proyecto_id: int | None = None
     parcela: int | None = None
     dc: int | None = None
     manzana: str | None = None

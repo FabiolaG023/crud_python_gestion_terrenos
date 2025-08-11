@@ -3,10 +3,46 @@ from datetime import datetime
 from tkinter import ttk, messagebox
 from decimal import Decimal
 from models.terrenos import terreno, propietario, inquilino, construccion, ventas_terreno  # Asume que tienes estos modelos
+from models.proyectos import Proyectos
+
+
+
+
+#Mapeo de los campos
+alias_campos = {
+    "proyecto_id": "Proyecto",
+    "parcela": "Parcela",
+    "dc": "DC",
+    "manzana": "Manzana",
+    "solar": "Solar",
+    "contrato": "Contrato",
+    "contribuyente": "Contribuyente",
+    "area": "Área",
+    "plan_titulacion": "Plan Titulación",
+    "area_titulada": "Área Titulada",
+    "dif_area": "Diferencia Área",
+    "matricula": "Matrícula"
+}
+
+alias_terreno = {
+    "proyecto_id": "Proyecto",
+    "parcela": "Parcela",
+    "dc": "DC",
+    "manzana": "Manzana",
+    "solar": "Solar",
+    "contrato": "Contrato",
+    "contribuyente": "Contribuyente",
+    "area": "Área",
+    "plan_titulacion": "Plan Titulación",
+    "area_titulada": "Área Titulada",
+    "dif_area": "Diferencia Área",
+    "matricula": "Matrícula"
+}
 
 # Mapeo de tipos por tabla y campo
 type_map = {
     "terreno": {
+        "proyecto_id": int,
         "dc": int,
         "area": Decimal,
         "area_titulada": Decimal,
@@ -64,44 +100,73 @@ def convertir_valor(tipo_tabla, campo, valor):
 
 
 class FormTab:
-    def __init__(self, parent, campos, modelo, tipo_tabla, campo_relacion=None):
+    def __init__(self, parent, campos, modelo, tipo_tabla, campo_relacion=None, campo_proyecto=None, alias_campos=None):
         self.parent = parent
         self.campos = campos
         self.modelo = modelo
         self.tipo_tabla = tipo_tabla
         self.campo_relacion = campo_relacion  # ej: 'terreno_id' o None
+        self.campo_proyecto = campo_proyecto
+        self.alias_campos = alias_campos or {}
 
         self.entries = {}
         self.selected_id = None
 
+        #print(campos)
+
         form_frame = tk.Frame(parent)
         form_frame.pack(padx=10, pady=10, anchor="w")
 
+        row_actual = 0  # Usamos una variable para controlar las filas
+
+        #crear tabla
+        self.tree = ttk.Treeview(parent, columns=campos, show="headings")
+
+
         # Si hay campo_relacion, agregamos ComboBox para elegir terreno
         if campo_relacion:
-            tk.Label(form_frame, text="Seleccione Terreno").grid(row=0, column=0, sticky="e")
+            tk.Label(form_frame, text="Seleccione Terreno").grid(row=row_actual, column=0, sticky="e")
             self.terreno_combo = ttk.Combobox(form_frame, state="readonly", width=27)
-            self.terreno_combo.grid(row=0, column=1, padx=5, pady=2)
+            self.terreno_combo.grid(row=row_actual, column=1, padx=5, pady=2)
 
             # Cargar opciones de terrenos (id y parcela, por ejemplo)
             terrenos_list = [(str(t.id), t.parcela) for t in terreno.select()]
             self.terreno_combo["values"] = [f"{tid} - {parcela}" for tid, parcela in terrenos_list]
 
-            start_row = 1
+            start_row = 2
         else:
             start_row = 0
 
+        if campo_proyecto:
+            tk.Label(form_frame, text="Seleccione Proyecto").grid(row=row_actual, column=0, sticky="e")
+            self.proyecto_combo = ttk.Combobox(form_frame, state="readonly", width=27)
+            self.proyecto_combo.grid(row=row_actual, column=1, padx=5, pady=2)
+            # Cargar opciones de terrenos (id y parcela, por ejemplo)
+            proyecto_list = [(str(t.id), str(t.nombre) ) for t in Proyectos.select()]
+            self.proyecto_combo["values"] = [f"{tid} - {nombre}" for tid, nombre in proyecto_list]
+
+            row_actual += 1
+        else:
+            start_row = row_actual
+
         # Agregar entradas para campos (excepto el campo_relacion)
-        fila_offset = 0
+        fila_offset = 1
         for i, campo in enumerate(campos):
-            if campo == campo_relacion:
+            if campo == campo_relacion or campo == campo_proyecto:
                 # Este campo no tendrá Entry, está representado en ComboBox
                 continue
-            tk.Label(form_frame, text=campo).grid(row=start_row + fila_offset//2, column=(fila_offset % 2)*2, sticky="e")
+            label_text = self.alias_campos.get(campo, campo)  # usa alias si existe
+            tk.Label(form_frame, text=label_text).grid(row=start_row + fila_offset//2, column=(fila_offset % 2)*2, sticky="e")
             entry = tk.Entry(form_frame, width=30)
             entry.grid(row=start_row + fila_offset//2, column=(fila_offset % 2)*2 + 1, padx=5, pady=2)
             self.entries[campo] = entry
             fila_offset += 1
+
+        # Para los encabezados de columnas en el treeview:
+        for campo in campos:
+            heading_text = self.alias_campos.get(campo, campo)
+            self.tree.heading(campo, text=heading_text)
+            self.tree.column(campo, width=100)
 
         # Botones
         btn_frame = tk.Frame(parent)
@@ -111,9 +176,10 @@ class FormTab:
         tk.Button(btn_frame, text="Eliminar", command=self.eliminar).grid(row=0, column=2, padx=5)
 
         # Tabla
-        self.tree = ttk.Treeview(parent, columns=campos, show="headings")
+
         for campo in campos:
-            self.tree.heading(campo, text=campo)
+            heading_text = self.alias_campos.get(campo, campo)
+            self.tree.heading(campo, text=heading_text)
             self.tree.column(campo, width=100)
         self.tree.pack(expand=True, fill="both", pady=10)
 
@@ -121,35 +187,44 @@ class FormTab:
 
         self.cargar_datos()
 
+
     def cargar_datos(self):
         self.tree.delete(*self.tree.get_children())
         for item in self.modelo.select():
             valores = []
             for campo in self.campos:
+                if campo =="id":
+                    continue
                 valor = getattr(item, campo)
                 valores.append(valor)
+
             self.tree.insert("", "end", iid=str(item.id), values=valores)
 
     def on_select(self, event):
         selected = self.tree.selection()
-        if selected:
-            self.selected_id = selected[0]
-            item = self.modelo.get_by_id(self.selected_id)
 
-            # Si hay campo_relacion, actualiza ComboBox
-            if self.campo_relacion:
-                terreno_id_value = str(getattr(item, self.campo_relacion))
-                # Buscar índice de terreno en combo
-                for i, val in enumerate(self.terreno_combo["values"]):
-                    if val.startswith(terreno_id_value + " "):
-                        self.terreno_combo.current(i)
-                        break
 
-            for campo in self.campos:
-                if campo == self.campo_relacion:
-                    continue
-                self.entries[campo].delete(0, tk.END)
-                self.entries[campo].insert(0, str(getattr(item, campo)))
+        try:
+            if selected:
+                self.selected_id = selected[0]  # Esto es el id real
+                item = self.modelo.get_by_id(self.selected_id)
+
+                # Actualizar combo si existe campo_relacion
+                if self.campo_relacion:
+                    terreno_id_value = str(getattr(item, self.campo_relacion))
+                    for i, val in enumerate(self.terreno_combo["values"]):
+                        if val.startswith(terreno_id_value + " "):
+                            self.terreno_combo.current(i)
+                            break
+
+                for campo in self.campos:
+                    if campo == self.campo_relacion or campo == self.campo_proyecto:
+                        continue
+                    self.entries[campo].delete(0, tk.END)
+                    self.entries[campo].insert(0, str(getattr(item, campo)))
+
+        except self.modelo.DoesNotExist:
+            print(f"No existe registro con ID: {self.selected_id}")
 
     def crear(self):
         datos = {}
@@ -166,7 +241,9 @@ class FormTab:
             if campo == self.campo_relacion:
                 continue
             valor = convertir_valor(self.tipo_tabla, campo, self.entries[campo].get())
+
             datos[campo] = valor
+
 
         try:
             self.modelo.create(**datos)
@@ -177,7 +254,7 @@ class FormTab:
     def actualizar(self):
         if self.selected_id:
             item = self.modelo.get_by_id(self.selected_id)
-
+            # Actualizar campo_relacion desde ComboBox terreno
             if self.campo_relacion:
                 sel = self.terreno_combo.get()
                 if not sel:
@@ -185,9 +262,18 @@ class FormTab:
                     return
                 terreno_id = sel.split(" ")[0]
                 setattr(item, self.campo_relacion, int(terreno_id))
+            # Actualizar campo_proyecto desde ComboBox proyecto
+            if self.campo_proyecto:
+                sel = self.proyecto_combo.get()
+                if not sel:
+                    messagebox.showerror("Error", "Debe seleccionar un proyecto")
+                    return
+                proyecto_id = sel.split(" ")[0]
+                setattr(item, self.campo_proyecto, int(proyecto_id))
 
+            # Actualizar los demás campos desde entries
             for campo in self.campos:
-                if campo == self.campo_relacion:
+                if campo == self.campo_relacion or campo == self.campo_proyecto:
                     continue
                 valor = convertir_valor(self.tipo_tabla, campo, self.entries[campo].get())
                 setattr(item, campo, valor)
@@ -210,17 +296,30 @@ class FormTab:
             self.cargar_datos()
 
 
+    def cargar_datos_filtrados(self, proyecto_id):
+        self.tree.delete(*self.tree.get_children())
+        for item in self.modelo.select().where(getattr(self.modelo, "proyecto_id") == proyecto_id):
+            valores = [getattr(item, campo) for campo in self.campos]
+            self.tree.insert("", "end", iid=str(item.id), values=valores)
+
+
+
+
 class TerrenoApp:
-    def __init__(self):
+    def __init__(self, proyecto_seleccionado=None):
         self.root = tk.Tk()
         self.root.title("Gestión de Terrenos ")
         self.root.geometry("1200x800")
 
+
+
         notebook = ttk.Notebook(self.root)
         notebook.pack(expand=True, fill="both")
 
+        self.proyecto_actual = proyecto_seleccionado
+
         campos_terreno = [
-            "parcela", "dc", "manzana", "solar", "contrato", "contribuyente",
+            "proyecto_id","parcela", "dc", "manzana", "solar", "contrato", "contribuyente",
             "area", "plan_titulacion", "area_titulada", "dif_area", "matricula"
         ]
         campos_propietario = [
@@ -249,14 +348,25 @@ class TerrenoApp:
         notebook.add(tab4, text="Construcción")
         notebook.add(tab5, text="Ventas_terreno")
 
-        self.form_terreno = FormTab(tab1, campos_terreno, terreno, "terreno")
+        self.form_terreno = FormTab(tab1, campos_terreno, terreno, "terreno",campo_proyecto="proyecto_id", alias_campos=alias_terreno )
         self.form_propietario = FormTab(tab2, campos_propietario, propietario, "propietario", campo_relacion="terreno_id")
         self.form_inquilino = FormTab(tab3, campos_inquilino, inquilino, "inquilino", campo_relacion="terreno_id")
         self.form_construccion = FormTab(tab4, campos_construccion, construccion, "construccion", campo_relacion="terreno_id")
         self.form_ventas_terreno = FormTab(tab5, campos_ventas_terreno, ventas_terreno, "ventas_terreno",campo_relacion="terreno_id")
 
+        if self.proyecto_actual:
+            # Forzar proyecto_id en el formulario para no poder cambiarlo:
+            self.form_terreno.proyecto_combo.set(f"{proyecto_seleccionado[0]} -  {proyecto_seleccionado[2]}")
+            self.form_terreno.proyecto_combo.config(state="disabled")
+
         self.root.mainloop()
 
+    def actualizar_proyecto(self, proyecto):
+        self.proyecto_actual = proyecto
+        self.form_terreno.proyecto_combo.set(f"{proyecto.id} - {proyecto.nombre}")
+        self.form_terreno.proyecto_combo.config(state="disabled")
+        # Recarga los datos de terrenos con filtro de proyecto
+        self.form_terreno.cargar_datos_filtrados(proyecto.id)
 
 if __name__ == "__main__":
     TerrenoApp()
